@@ -1,0 +1,89 @@
+"use strict";
+
+// GetNewsFeed
+// Retrieves news items (Global System Entities of type "news"), sorted newest first.
+// Each item is annotated with a "read" flag for the calling player.
+// Parameters:
+//   data.maxReturn   (number, optional) - Max news items to return (default: 20)
+//   data.category    (string, optional) - Filter by category (omit for all categories)
+
+// This is an extra comment
+
+function main() {
+    let response = {
+        success: false,
+        data: null,
+        error: null
+    };
+
+    let maxReturn = data.maxReturn || 20;
+    let globalEntityService = bridge.getGlobalEntityServiceProxy();
+    let entityService = bridge.getEntityServiceProxy();
+
+    let where = { "entityType": "news" };
+    if (data.category) {
+        where["data.category"] = data.category;
+    }
+
+    let orderBy = { "data.postedAt": -1 };
+
+    let newsResult = globalEntityService.getSystemEntityList(where, orderBy, maxReturn);
+    if (newsResult.status != 200) {
+        response.error = {
+            status: newsResult.status,
+            reasonCode: newsResult.reasonCode,
+            message: newsResult.statusMessage
+        };
+        bridge.logErrorJson("Failed to fetch news feed", newsResult);
+        return response;
+    }
+
+    let newsItems = newsResult.data.entityList;
+
+    let readSet = {};
+    let readReceiptsResult = entityService.getEntitiesByType("newsReadReceipts");
+    if (readReceiptsResult.status == 200 && readReceiptsResult.data.entities.length > 0) {
+        let receipts = readReceiptsResult.data.entities[0].data.readIds;
+        if (receipts) {
+            for (let i = 0; i < receipts.length; i++) {
+                readSet[receipts[i]] = true;
+            }
+        }
+    }
+
+    let annotatedItems = [];
+    for (let i = 0; i < newsItems.length; i++) {
+        let item = newsItems[i];
+        annotatedItems.push({
+            entityId: item.entityId,
+            title: item.data.title,
+            body: item.data.body,
+            category: item.data.category,
+            imageUrl: item.data.imageUrl,
+            postedAt: item.data.postedAt,
+            alreadyRead: readSet[item.entityId] === true
+        });
+    }
+
+    response.success = true;
+    response.data = {
+        items: annotatedItems,
+        count: annotatedItems.length
+    };
+
+    return response;
+}
+
+main();
+
+//*** ------------- brainCloud meta-data begins now - do not hand-edit -----------------
+// "scriptName": "GetNewsFeed",
+// "clientCallable": true,
+// "s2sCallable": false,
+// "peerCallable": false,
+// "scriptTimeout": 160,
+// "description": "Retrieves the news feed (Global System Entities of type \\"news\\"), annotated with read/unread status for the calling player.",
+// "parms": "{\\"maxReturn\\": 20}",
+// "folderPath": "news",
+// "version": 3,
+// "updatedAt": 1781189781968

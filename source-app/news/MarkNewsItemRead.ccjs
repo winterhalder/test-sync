@@ -1,0 +1,102 @@
+"use strict";
+
+// MarkNewsItemRead
+// Marks a news item as read for the calling player.
+// Parameters:
+//   data.entityId    (string, required) - The entityId of the news item to mark as read
+
+function main() {
+    let response = {
+        success: false,
+        data: null,
+        error: null
+    };
+
+    if (!data.entityId) {
+        response.error = "Missing required parameter: entityId";
+        return response;
+    }
+
+    let entityService = bridge.getEntityServiceProxy();
+
+    let readReceiptsResult = entityService.getEntitiesByType("newsReadReceipts");
+    if (readReceiptsResult.status != 200) {
+        response.error = {
+            status: readReceiptsResult.status,
+            reasonCode: readReceiptsResult.reasonCode,
+            message: readReceiptsResult.statusMessage
+        };
+        bridge.logErrorJson("Failed to fetch read receipts", readReceiptsResult);
+        return response;
+    }
+
+    let entities = readReceiptsResult.data.entities;
+    let acl = { other: 0 };
+
+    if (entities.length === 0) {
+        let newData = { readIds: [data.entityId] };
+        let createResult = entityService.createEntity("newsReadReceipts", newData, acl);
+        if (createResult.status != 200) {
+            response.error = {
+                status: createResult.status,
+                reasonCode: createResult.reasonCode,
+                message: createResult.statusMessage
+            };
+            bridge.logErrorJson("Failed to create read receipts entity", createResult);
+            return response;
+        }
+        response.success = true;
+        response.data = { entityId: data.entityId, alreadyRead: false };
+    } else {
+        let receiptsEntity = entities[0];
+        let readIds = receiptsEntity.data.readIds || [];
+
+        for (let i = 0; i < readIds.length; i++) {
+            if (readIds[i] === data.entityId) {
+                response.success = true;
+                response.data = { entityId: data.entityId, alreadyRead: true };
+                return response;
+            }
+        }
+
+        let updatedData = JSON.parse(JSON.stringify(receiptsEntity.data));
+        updatedData.readIds.push(data.entityId);
+
+        let updateResult = entityService.updateEntity(
+            receiptsEntity.entityId,
+            "newsReadReceipts",
+            updatedData,
+            acl,
+            receiptsEntity.version
+        );
+
+        if (updateResult.status != 200) {
+            response.error = {
+                status: updateResult.status,
+                reasonCode: updateResult.reasonCode,
+                message: updateResult.statusMessage
+            };
+            bridge.logErrorJson("Failed to update read receipts entity", updateResult);
+            return response;
+        }
+
+        response.success = true;
+        response.data = { entityId: data.entityId, alreadyRead: false };
+    }
+
+    return response;
+}
+
+main();
+
+//*** ------------- brainCloud meta-data begins now - do not hand-edit -----------------
+// "scriptName": "MarkNewsItemRead",
+// "clientCallable": true,
+// "s2sCallable": false,
+// "peerCallable": false,
+// "scriptTimeout": 160,
+// "description": "Marks a specific news item as read for the calling player by storing the item's entityId in a user entity of type \\"newsReadReceipts\\".",
+// "parms": "{\\"entityId\\": \\"some-news-entity-id\\"}",
+// "folderPath": "news",
+// "version": 1,
+// "updatedAt": 1781055990349

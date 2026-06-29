@@ -1,0 +1,68 @@
+"use strict";
+
+function main() {
+    let response = {
+        success: false,
+        posted: 0,
+        failed: 0,
+        results: [],
+        error: null
+    };
+
+    // Validate inputs
+    if (!data.leaderboardIds || !Array.isArray(data.leaderboardIds) || data.leaderboardIds.length === 0) {
+        response.error = "Missing or invalid parameter: leaderboardIds (must be a non-empty array)";
+        return response;
+    }
+    if (data.score === undefined || data.score === null) {
+        response.error = "Missing required parameter: score";
+        return response;
+    }
+
+    // Optional score metadata. Parse once at the boundary if it arrived as a string.
+    let jsonData = null;
+    if (data.data !== undefined && data.data !== null) {
+        jsonData = (typeof data.data === "string") ? JSON.parse(data.data) : data.data;
+    }
+
+    let leaderboardService = bridge.getLeaderboardServiceProxy();
+
+    for (let leaderboardId of data.leaderboardIds) {
+        let postResult = leaderboardService.postScoreToLeaderboard(leaderboardId, data.score, jsonData);
+
+        if (postResult.status == 200) {
+            response.posted++;
+            response.results.push({ leaderboardId: leaderboardId, success: true });
+        } else {
+            response.failed++;
+            response.results.push({
+                leaderboardId: leaderboardId,
+                success: false,
+                status: postResult.status,
+                reasonCode: postResult.reasonCode,
+                message: postResult.statusMessage
+            });
+            bridge.logErrorJson("Failed to post score to leaderboard", {
+                leaderboardId: leaderboardId,
+                result: postResult
+            });
+        }
+    }
+
+    // Overall success only if every leaderboard accepted the score
+    response.success = (response.failed === 0);
+    return response;
+}
+
+main();
+
+//*** ------------- brainCloud meta-data begins now - do not hand-edit -----------------
+// "scriptName": "PostScoreToMultipleLeaderboards",
+// "clientCallable": true,
+// "s2sCallable": false,
+// "peerCallable": false,
+// "scriptTimeout": 20,
+// "description": "Posts a single score (with optional jsonData) to multiple leaderboards in one call. Returns a per-leaderboard result list. Input: { leaderboardIds: [string], score: number, data?: object }",
+// "parms": "{\\"leaderboardIds\\":[\\"default\\",\\"weekly\\",\\"allTime\\"],\\"score\\":1000,\\"data\\":{\\"nickname\\":\\"batman\\"}}",
+// "version": 1,
+// "updatedAt": 1780946997761

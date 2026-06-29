@@ -1,0 +1,8 @@
+{
+  "branchMappings": {
+    "develop": {
+      "appId": "55926",
+      "appName": "source-app"
+    }
+  }
+}

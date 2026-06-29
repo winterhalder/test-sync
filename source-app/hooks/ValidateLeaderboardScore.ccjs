@@ -1,0 +1,72 @@
+"use strict";
+
+// PRE-hook for leaderboard / POST_SCORE.
+// Validates that the score being posted is "reasonable" before it is written.
+//
+// Hook input (data):
+//   data.message  -> original client params: { leaderboardId, score, data }
+//   data.parms    -> static config set on the hook in the portal, e.g.
+//                    { "minScore": 0, "maxScore": 1000000, "requireInteger": true }
+//
+// Return:
+//   { status: 200 }                                  -> allow the post to proceed
+//   { status: 400, reasonCode, errorMessage }        -> abort the post
+
+function main() {
+    let msg = data.message || {};
+    let cfg = data.parms || {};
+
+    // Configurable bounds with sane defaults.
+    let minScore = (typeof cfg.minScore === "number") ? cfg.minScore : 0;
+    let maxScore = (typeof cfg.maxScore === "number") ? cfg.maxScore : 1000000;
+    let requireInteger = (cfg.requireInteger === false) ? false : true;
+
+    let reject = (reasonCode, errorMessage) => {
+        bridge.logWarningJson("Leaderboard score rejected by pre-hook", {
+            leaderboardId: msg.leaderboardId,
+            score: msg.score,
+            reason: errorMessage
+        });
+        return { status: 400, reasonCode: reasonCode, errorMessage: errorMessage };
+    };
+
+    let score = msg.score;
+
+    // Must be present and a real number.
+    if (score === undefined || score === null) {
+        return reject(40001, "Score is required.");
+    }
+    if (typeof score !== "number" || isNaN(score) || !isFinite(score)) {
+        return reject(40001, "Score must be a finite number.");
+    }
+
+    // Leaderboards store integer (long) scores.
+    if (requireInteger && Math.floor(score) !== score) {
+        return reject(40001, "Score must be an integer.");
+    }
+
+    // Range check.
+    if (score < minScore) {
+        return reject(40001, "Score " + score + " is below the minimum allowed (" + minScore + ").");
+    }
+    if (score > maxScore) {
+        return reject(40001, "Score " + score + " exceeds the maximum allowed (" + maxScore + ").");
+    }
+
+    // Looks reasonable — let it through unchanged.
+    return { status: 200 };
+}
+
+main();
+
+//*** ------------- brainCloud meta-data begins now - do not hand-edit -----------------
+// "scriptName": "ValidateLeaderboardScore",
+// "clientCallable": true,
+// "s2sCallable": false,
+// "peerCallable": false,
+// "scriptTimeout": 20,
+// "description": "PRE-hook for leaderboard/POST_SCORE. Rejects scores that are missing, non-numeric, non-integer, or outside a configurable [minScore, maxScore] range. Bounds are read from the hook's static parms (data.parms) with safe defaults.",
+// "parms": "",
+// "folderPath": "hooks",
+// "version": 1,
+// "updatedAt": 1782058334422

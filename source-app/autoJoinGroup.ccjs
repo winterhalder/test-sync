@@ -1,0 +1,123 @@
+"use strict";
+
+/**
+ * Ensure the current player is in a clan:
+ * - If already in any groupType === "clan", return those groups
+ * - Else try to auto-join a random OPEN clan group
+ * - If auto-join fails, create an OPEN clan that is discoverable (non-members have ReadOnly)
+ * - small change in the local file.
+ */
+function main() {
+    var groupProxy = bridge.getGroupServiceProxy();
+
+    var result = {
+        success: false,
+        alreadyInClan: false,
+        joinedClan: false,
+        createdClan: false,
+        clanGroups: [],
+        group: null,
+        error: null
+    };
+
+    // 1) Get the player’s groups
+    var myGroupsRes = groupProxy.getMyGroups(); //  [oai_citation:3‡docs.braincloudservers.com](https://docs.braincloudservers.com/api/capi/group/creategroup?utm_source=chatgpt.com)
+    if (myGroupsRes.status !== 200) {
+        result.error = {
+            where: "getMyGroups",
+            status: myGroupsRes.status,
+            reasonCode: myGroupsRes.reasonCode,
+            statusMessage: myGroupsRes.statusMessage
+        };
+        bridge.logErrorJson("getMyGroups failed", myGroupsRes);
+        return result;
+    }
+
+    var groups = (myGroupsRes.data && myGroupsRes.data.groups) ? myGroupsRes.data.groups : [];
+
+    // 2) Check if any groupType === "clan"
+    var clanGroups = [];
+    for (var i = 0; i < groups.length; i++) {
+        if (groups[i] && groups[i].groupType === "clan") clanGroups.push(groups[i]);
+    }
+
+    if (clanGroups.length > 0) {
+        result.success = true;
+        result.alreadyInClan = true;
+        result.clanGroups = clanGroups;
+        return result;
+    }
+
+    // 3) Try to auto-join a random OPEN clan group
+    var autoJoinRes = groupProxy.autoJoinGroup(
+        "clan",
+        "JoinRandomGroup",
+        {}
+    ); //  [oai_citation:4‡docs.braincloudservers.com](https://docs.braincloudservers.com/api/capi/group/autojoingroup?utm_source=chatgpt.com)
+
+    if (autoJoinRes.status === 200) {
+        result.success = true;
+        result.joinedClan = true;
+        result.group = autoJoinRes.data;
+        return result;
+    }
+
+    // 4) Auto-join failed -> create an OPEN clan group
+    // Make it discoverable/readable by non-members:
+    // other: ReadOnly (1), member: ReadWrite (2)  [oai_citation:5‡docs.braincloudservers.com](https://docs.braincloudservers.com/api/capi/group/creategroup?utm_source=chatgpt.com)
+    var acl = { other: 1, member: 2 };
+
+    var clanName = "Clan-" + Math.floor(Math.random() * 1000000);
+
+    var jsonData = {
+        createdBy: "auto",
+        createdAt: new Date().toISOString()
+    };
+
+    var ownerAttributes = {};
+    var defaultMemberAttributes = {};
+
+    var createRes = groupProxy.createGroup(
+        clanName,
+        "clan",
+        true, // isOpenGroup  [oai_citation:6‡help.getbraincloud.com](https://help.getbraincloud.com/en/articles/9184505-app-groups-groups?utm_source=chatgpt.com)
+        acl,
+        ownerAttributes,
+        defaultMemberAttributes,
+        jsonData
+    ); //  [oai_citation:7‡docs.braincloudservers.com](https://docs.braincloudservers.com/api/capi/group/creategroup?utm_source=chatgpt.com)
+
+    if (createRes.status !== 200) {
+        result.error = {
+            where: "createGroup",
+            status: createRes.status,
+            reasonCode: createRes.reasonCode,
+            statusMessage: createRes.statusMessage,
+            autoJoinFailure: {
+                status: autoJoinRes.status,
+                reasonCode: autoJoinRes.reasonCode,
+                statusMessage: autoJoinRes.statusMessage
+            }
+        };
+        bridge.logErrorJson("createGroup failed", createRes);
+        return result;
+    }
+
+    result.success = true;
+    result.createdClan = true;
+    result.group = createRes.data;
+    return result;
+}
+
+main();
+
+//*** ------------- brainCloud meta-data begins now - do not hand-edit -----------------
+// "scriptName": "autoJoinGroup",
+// "clientCallable": true,
+// "s2sCallable": false,
+// "peerCallable": false,
+// "scriptTimeout": 20,
+// "description": "",
+// "parms": "{\\n    \\"parm1\\": \\"value1\\",\\n    \\"parm2\\": \\"value2\\"\\n}",
+// "version": 3,
+// "updatedAt": 1771874857324

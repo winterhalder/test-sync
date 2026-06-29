@@ -1,0 +1,145 @@
+"use strict";
+
+/**
+ * ensureMemberOfGroupType.ccjs
+ *
+ * Input (scriptData):
+ * {
+ *   "groupType": "myGroupType",
+ *   "namePrefix": "grp",          // optional
+ *   "isOpenGroup": true,          // optional (default true)
+ *   "acl": { "member": 2, "other": 1 } // optional
+ * }
+ */
+
+function main() {
+    var response = { success: false };
+
+    // 1) Validate input
+    if (!data || !data.groupType || typeof data.groupType !== "string" || data.groupType.trim().length === 0) {
+        return {
+            success: false,
+            error: "Missing or invalid parameter: groupType"
+        };
+    }
+
+    var groupType = data.groupType.trim();
+    var namePrefix = (data.namePrefix && typeof data.namePrefix === "string" && data.namePrefix.trim().length > 0)
+        ? data.namePrefix.trim()
+        : "grp";
+
+    // AutoJoinGroup only joins open groups, so default to creating open groups
+    var isOpenGroup = (typeof data.isOpenGroup === "boolean") ? data.isOpenGroup : true;
+
+    // ACL reference: None=0, ReadOnly=1, ReadWrite=2
+    // Default: members read/write, others read-only (change to 0 if you want non-members to see nothing)
+    var acl = (data.acl && typeof data.acl === "object")
+        ? data.acl
+        : { member: 2, other: 1 };
+
+    var ownerAttributes = {};           // customize if you want
+    var defaultMemberAttributes = {};   // customize if you want
+    var jsonData = {};                  // custom group data if you want
+
+    var groupProxy = bridge.getGroupServiceProxy();
+
+    // 2) Check current membership (GetMyGroups)
+    var myGroupsResult = groupProxy.getMyGroups();
+    if (myGroupsResult.status !== 200) {
+        bridge.logErrorJson("GetMyGroups failed", myGroupsResult);
+        return {
+            success: false,
+            status: myGroupsResult.status,
+            reasonCode: myGroupsResult.reasonCode,
+            errorMessage: myGroupsResult.statusMessage
+        };
+    }
+
+    var groups = (myGroupsResult.data && myGroupsResult.data.groups) ? myGroupsResult.data.groups : [];
+    for (var i = 0; i < groups.length; i++) {
+        if (groups[i] && groups[i].groupType === groupType) {
+            return {
+                success: true,
+                action: "alreadyMember",
+                group: groups[i]
+            };
+        }
+    }
+
+    // 3) Not a member yet -> try AutoJoinGroup (random)
+    // AutoJoinGroup: joins an open group matching criteria; JoinRandomGroup randomly chooses among matches
+    var autoJoinStrategy = "JoinRandomGroup";
+    var dataQueryJson = {}; // optional "where" criteria; leave empty for "any open group of this type"
+
+    var autoJoinResult = groupProxy.autoJoinGroup(groupType, autoJoinStrategy, dataQueryJson);
+    if (autoJoinResult.status === 200) {
+        return {
+            success: true,
+            action: "joinedExisting",
+            group: autoJoinResult.data
+        };
+    }
+
+    // 4) If no groups were joinable, create one
+    // Name must be provided; make something unique-ish
+    var uniqueSuffix = Date.now() + "-" + Math.floor(Math.random() * 100000);
+    var groupName = namePrefix + "-" + groupType + "-" + uniqueSuffix;
+
+    var createResult = groupProxy.createGroup(
+        groupName,
+        groupType,
+        isOpenGroup,
+        acl,
+        ownerAttributes,
+        defaultMemberAttributes,
+        jsonData
+    );
+
+    if (createResult.status === 200) {
+        return {
+            success: true,
+            action: "createdNew",
+            group: createResult.data
+        };
+    }
+
+    // 5) Fail hard if create also fails
+    bridge.logErrorJson("CreateGroup failed after AutoJoinGroup failed", {
+        autoJoinResult: autoJoinResult,
+        createResult: createResult
+    });
+
+    return {
+        success: false,
+        action: "failed",
+        autoJoin: {
+            status: autoJoinResult.status,
+            reasonCode: autoJoinResult.reasonCode,
+            errorMessage: autoJoinResult.statusMessage
+        },
+        create: {
+            status: createResult.status,
+            reasonCode: createResult.reasonCode,
+            errorMessage: createResult.statusMessage
+        }
+    };
+}
+
+main();
+
+/*
+%%script_metadata
+(Managed by the Portal UI; do not hand-edit)
+- Ensure: clientCallable = true
+*/
+
+//*** ------------- brainCloud meta-data begins now - do not hand-edit -----------------
+// "scriptName": "ensureMemberOfGroupType",
+// "clientCallable": true,
+// "s2sCallable": false,
+// "peerCallable": false,
+// "scriptTimeout": 20,
+// "description": "",
+// "parms": "{\\n  \\"groupType\\": \\"clan\\"\\n}",
+// "version": 3,
+// "updatedAt": 1771881524982

@@ -1,0 +1,68 @@
+"use strict";
+
+// Retrieves the brainCloud production apiserver version by calling the
+// "deepHealthCheck" web service, whose base URL is the full endpoint:
+//   https://api.braincloudservers.com/deephealthcheck
+// The endpoint returns JSON like:
+//   { "platformVersion": "R5.9.0-4198", "serverTime": 1782062283367,
+//     "hostname": "apiserver-...", "success": true, ... }
+function main() {
+    let response = {
+        success: false,
+        platformVersion: null,
+        serverTime: null,
+        hostname: null,
+        error: null
+    };
+
+    let httpClient = bridge.getHttpClientServiceProxy();
+
+    // The web service base URL already points at the full endpoint, so no
+    // extra path, query parameters or headers are required.
+    let result = httpClient.getResponseJson("deepHealthCheck", "", null, null);
+
+    // First status: did brainCloud manage to make the HTTP call at all?
+    if (result.status != 200) {
+        response.error = {
+            message: "brainCloud failed to call the deepHealthCheck web service",
+            status: result.status,
+            reasonCode: result.reasonCode,
+            statusMessage: result.statusMessage
+        };
+        bridge.logErrorJson("deepHealthCheck HTTP call failed", result);
+        return response;
+    }
+
+    // Second status: what did the external endpoint return?
+    let httpStatus = result.data.statusCode;
+    let body = result.data.json;
+
+    if (httpStatus != 200 || !body) {
+        response.error = {
+            message: "deepHealthCheck endpoint returned a non-200 response",
+            statusCode: httpStatus
+        };
+        bridge.logErrorJson("deepHealthCheck endpoint error", result.data);
+        return response;
+    }
+
+    response.success = true;
+    response.platformVersion = body.platformVersion;
+    response.serverTime = body.serverTime;
+    response.hostname = body.hostname;
+    return response;
+}
+
+main();
+
+//*** ------------- brainCloud meta-data begins now - do not hand-edit -----------------
+// "scriptName": "GetApiServerVersion",
+// "clientCallable": true,
+// "s2sCallable": false,
+// "peerCallable": false,
+// "scriptTimeout": 20,
+// "description": "Calls the deepHealthCheck web service (https://api.braincloudservers.com/deephealthcheck) and returns the brainCloud production apiserver/platform version plus a few health-check fields.",
+// "parms": "",
+// "folderPath": "webservices",
+// "version": 1,
+// "updatedAt": 1782062464662
